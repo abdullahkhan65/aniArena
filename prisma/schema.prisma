@@ -1,0 +1,243 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth (NextAuth adapter) ───────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Core Domain ──────────────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String?   @unique
+  emailVerified  DateTime?
+  image          String?
+  username       String?   @unique
+  bio            String?
+
+  // Arena profile
+  favoriteAnime     String?
+  favoriteCharacter String?
+  rank              Rank    @default(GENIN)
+  points            Int     @default(0)
+  elo               Int     @default(1000)
+  wins              Int     @default(0)
+  losses            Int     @default(0)
+  debateStreak      Int     @default(0)
+
+  // Relations
+  factionId      String?
+  faction        Faction? @relation(fields: [factionId], references: [id])
+  accounts       Account[]
+  sessions       Session[]
+  votes          Vote[]
+  hotTakes       HotTake[]
+  hotTakeVotes   HotTakeVote[]
+  debatesAsChallenger Debate[] @relation("Challenger")
+  debatesAsOpponent   Debate[] @relation("Opponent")
+  debateMessages DebateMessage[]
+  arguments      BattleArgument[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum Rank {
+  GENIN
+  CHUNIN
+  JONIN
+  ANBU
+  KAGE
+  SAGE
+}
+
+model Faction {
+  id          String @id @default(cuid())
+  name        String @unique
+  slug        String @unique
+  anime       String
+  description String?
+  color       String  // hex color for UI
+  emoji       String
+  points      Int    @default(0)
+  members     User[]
+  createdAt   DateTime @default(now())
+}
+
+model Battle {
+  id        String      @id @default(cuid())
+  title     String
+  type      BattleType
+  sideA     String
+  sideB     String
+  imageA    String?
+  imageB    String?
+  context   String?     @db.Text
+  status    BattleStatus @default(ACTIVE)
+  featured  Boolean     @default(false)
+  endsAt    DateTime
+
+  votes     Vote[]
+  arguments BattleArgument[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum BattleType {
+  CHARACTER
+  ANIME
+}
+
+enum BattleStatus {
+  UPCOMING
+  ACTIVE
+  CLOSED
+}
+
+model Vote {
+  id       String @id @default(cuid())
+  userId   String
+  battleId String
+  side     String // "A" or "B"
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  battle Battle @relation(fields: [battleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, battleId])
+}
+
+model BattleArgument {
+  id        String @id @default(cuid())
+  userId    String
+  battleId  String
+  side      String // "A" or "B"
+  content   String @db.Text
+  upvotes   Int    @default(0)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  battle Battle @relation(fields: [battleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model Debate {
+  id           String       @id @default(cuid())
+  title        String
+  challengerId String
+  opponentId   String?
+  topic        String
+  status       DebateStatus @default(WAITING)
+  phase        DebatePhase  @default(OPENING)
+  winnerId     String?
+
+  challenger User  @relation("Challenger", fields: [challengerId], references: [id])
+  opponent   User? @relation("Opponent", fields: [opponentId], references: [id])
+  messages   DebateMessage[]
+
+  votesForChallenger Int @default(0)
+  votesForOpponent   Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum DebateStatus {
+  WAITING      // Looking for opponent
+  IN_PROGRESS
+  VOTING       // Community voting phase
+  COMPLETE
+}
+
+enum DebatePhase {
+  OPENING
+  REBUTTAL
+  CLOSING
+}
+
+model DebateMessage {
+  id       String      @id @default(cuid())
+  debateId String
+  userId   String
+  content  String      @db.Text
+  phase    DebatePhase
+
+  debate Debate @relation(fields: [debateId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model HotTake {
+  id      String @id @default(cuid())
+  userId  String
+  content String @db.Text
+  agrees  Int    @default(0)
+  cringe  Int    @default(0)
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  votes HotTakeVote[]
+
+  createdAt DateTime @default(now())
+}
+
+model HotTakeVote {
+  id        String          @id @default(cuid())
+  userId    String
+  hotTakeId String
+  reaction  HotTakeReaction
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hotTake HotTake @relation(fields: [hotTakeId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, hotTakeId])
+}
+
+enum HotTakeReaction {
+  FIRE   // agree
+  CRINGE // horrible take
+}
